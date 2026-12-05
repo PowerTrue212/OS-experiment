@@ -22,8 +22,13 @@ static void print_ticks()
 {
     cprintf("%d ticks\n", TICK_NUM);
 #ifdef DEBUG_GRADE
-    cprintf("End of Test.\n");
-    panic("EOT: kernel seems ok.");
+    // Tests such as spin need several scheduler ticks before exiting.
+    if (current == idleproc && initproc != NULL &&
+        initproc->state == PROC_SLEEPING && initproc->cptr == NULL)
+    {
+        cprintf("End of Test.\n");
+        panic("EOT: kernel seems ok.");
+    }
 #endif
 }
 
@@ -196,6 +201,12 @@ void exception_handler(struct trapframe *tf)
         cprintf("Load page fault\n");
         break;
     case CAUSE_STORE_PAGE_FAULT:
+        if (!trap_in_kernel(tf) && current != NULL &&
+            resolve_cow_fault(current->mm, tf->tval) == 0)
+        {
+            // Retry the faulting store with its writable mapping.
+            return;
+        }
         cprintf("Store/AMO page fault\n");
         break;
 

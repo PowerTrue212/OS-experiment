@@ -5,10 +5,12 @@ SLASH	:= /
 
 V       := @
 
-# try to infer the correct GCCPREFX
+# Use the repository's toolchain when present, or fall back to PATH.
 ifndef GCCPREFIX
-GCCPREFIX := riscv64-unknown-elf-
+LAB_GCC := $(firstword $(wildcard ../../tools/riscv64-unknown-elf-toolchain-*/bin/riscv64-unknown-elf-gcc))
+GCCPREFIX := $(or $(patsubst %gcc,%,$(abspath $(LAB_GCC))),riscv64-unknown-elf-)
 endif
+export GCCPREFIX
 
 # try to infer the correct QEMU
 ifndef QEMU
@@ -211,27 +213,17 @@ TARGETS: $(TARGETS)
 
 .DEFAULT_GOAL := TARGETS
 
-QEMUOPTS = -hda $(UCOREIMG) -drive file=$(SWAPIMG),media=disk,cache=writeback
+QEMUOPTS = -machine virt -nographic -bios default -kernel $(UCOREIMG)
 
 .PHONY: qemu spike
 qemu: $(UCOREIMG) $(SWAPIMG) $(SFSIMG)
-#	$(V)$(QEMU) -kernel $(UCOREIMG) -nographic
-	$(V)$(QEMU) \
-		-machine virt \
-		-nographic \
-		-bios default \
-		-device loader,file=$(UCOREIMG),addr=0x80200000
+	$(V)$(QEMU) $(QEMUOPTS)
 
 debug: $(UCOREIMG) $(SWAPIMG) $(SFSIMG)
-	$(V)$(QEMU) \
-		-machine virt \
-		-nographic \
-		-bios default \
-		-device loader,file=$(UCOREIMG),addr=0x80200000\
-		-s -S
+	$(V)$(QEMU) $(QEMUOPTS) -s -S
 
 gdb:
-	riscv64-unknown-elf-gdb \
+	$(GDB) \
     -ex 'file bin/kernel' \
     -ex 'set arch riscv:rv64' \
     -ex 'target remote localhost:1234'
@@ -246,10 +238,10 @@ run-%: build-%
 	$(V)$(SPIKE) $(UCOREIMG)
 
 run-nox-%: build-%
-	$(V)$(QEMU) -serial mon:stdio $(QEMUOPTS) -nographic
+	$(V)$(QEMU) $(QEMUOPTS)
 
-build-%: touch
-	$(V)$(MAKE) $(MAKEOPTS) "DEFS+=-DTEST=$* -DTESTSTART=$(RUN_PREFIX)$*_out_start -DTESTSIZE=$(RUN_PREFIX)$*_out_size"
+build-%:
+	$(V)$(MAKE) $(MAKEOPTS) $(foreach f,$(TOUCH_FILES),-W $(f)) "DEFS=$(DEFS) -DTEST=$* -DTESTSTART=$(RUN_PREFIX)$*_out_start -DTESTSIZE=$(RUN_PREFIX)$*_out_size"
 
 .PHONY: grade touch
 
@@ -257,7 +249,8 @@ GRADE_GDB_IN	:= .gdb.in
 GRADE_QEMU_OUT	:= .qemu.out
 HANDIN			:= proj$(PROJ)-handin.tar.gz
 
-TOUCH_FILES		:= kern/process/proc.c
+# These files depend on the selected test and DEBUG_GRADE flag.
+TOUCH_FILES		:= kern/process/proc.c kern/trap/trap.c
 
 MAKEOPTS		:= --quiet --no-print-directory
 

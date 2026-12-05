@@ -203,7 +203,7 @@ out:
 }
 
 //lab5 function3 [待分工]
-// dup_mmap - copy the vma list of "from" to "to", and copy the page content
+// Duplicate the VMAs and share their physical pages using copy-on-write.
 int dup_mmap(struct mm_struct *to, struct mm_struct *from)
 {
     assert(to != NULL && from != NULL);
@@ -218,13 +218,28 @@ int dup_mmap(struct mm_struct *to, struct mm_struct *from)
         }
         insert_vma_struct(to, new_vma);
 
-        // fork does not share the physical pages with the parent
-        bool share = 0;
-        if (copy_range(to->pgdir, from->pgdir, vma->vm_start, vma->vm_end, share) != 0)
+        int ret = copy_range(to->pgdir, from->pgdir, vma->vm_start, vma->vm_end, 1);
+        if (ret != 0)
         {
-            return -E_NO_MEM;
+            return ret;
         }
     }
+
+    // Child mappings are complete. The remaining work cannot fail.
+    while ((le = list_next(le)) != list)
+    {
+        struct vma_struct *vma = le2vma(le, list_link);
+        for (uintptr_t addr = vma->vm_start; addr < vma->vm_end; addr += PGSIZE)
+        {
+            pte_t *pte = get_pte(from->pgdir, addr, 0);
+            const pte_t writable = PTE_V | PTE_U | PTE_W;
+            if (pte != NULL && (*pte & writable) == writable)
+            {
+                *pte = (*pte & ~PTE_W) | PTE_COW;
+            }
+        }
+    }
+    flush_tlb();
     return 0;
 }
 
@@ -255,11 +270,67 @@ bool copy_from_user(struct mm_struct *mm, void *dst, const void *src, size_t len
     return 1;
 }
 
+int resolve_cow_fault(struct mm_struct *mm, uintptr_t addr)
+{
+    if (mm == NULL || !user_mem_check(mm, addr, 1, 1))
+    {
+        return -E_INVAL;
+    }
+
+    uintptr_t la = ROUNDDOWN(addr, PGSIZE);
+    pte_t *pte;
+    struct Page *page = get_page(mm->pgdir, la, &pte);
+    const pte_t cow = PTE_V | PTE_U | PTE_COW;
+    if (page == NULL || (*pte & (cow | PTE_W)) != cow)
+    {
+        return -E_INVAL;
+    }
+
+    uint32_t perm = (*pte & (PTE_USER | PTE_A | PTE_D)) | PTE_W;
+    if (page_ref(page) == 1)
+    {
+        return page_insert(mm->pgdir, page, la, perm);
+    }
+
+    struct Page *private_page = alloc_page();
+    if (private_page == NULL)
+    {
+        return -E_NO_MEM;
+    }
+    memcpy(page2kva(private_page), page2kva(page), PGSIZE);
+    int ret = page_insert(mm->pgdir, private_page, la, perm);
+    if (ret != 0)
+    {
+        free_page(private_page);
+    }
+    return ret;
+}
+
 bool copy_to_user(struct mm_struct *mm, void *dst, const void *src, size_t len)
 {
-    if (!user_mem_check(mm, (uintptr_t)dst, len, 1))
+    uintptr_t start = (uintptr_t)dst;
+    if (!user_mem_check(mm, start, len, 1))
     {
         return 0;
+    }
+
+    // Kernel writes must resolve COW before copying across any user pages.
+    if (mm != NULL)
+    {
+        uintptr_t end = start + len;
+        for (uintptr_t addr = start; addr < end; addr = ROUNDDOWN(addr, PGSIZE) + PGSIZE)
+        {
+            pte_t *pte = get_pte(mm->pgdir, addr, 0);
+            const pte_t user = PTE_V | PTE_U;
+            if (pte == NULL || (*pte & user) != user)
+            {
+                return 0;
+            }
+            if (!(*pte & PTE_W) && resolve_cow_fault(mm, addr) != 0)
+            {
+                return 0;
+            }
+        }
     }
     memcpy(dst, src, len);
     return 1;

@@ -260,7 +260,6 @@ int kernel_thread(int (*fn)(void *), void *arg, uint32_t clone_flags)
     memset(&tf, 0, sizeof(tf));
     tf.gpr.s0 = (uintptr_t)fn;
     tf.gpr.s1 = (uintptr_t)arg;
-    // 内核线程在内核态运行，SPP 置 1 表示 sret 后仍回到 S 态
     tf.status = (read_csr(sstatus) | SSTATUS_SPP | SSTATUS_SPIE) & ~SSTATUS_SIE;
     tf.epc = (uintptr_t)kernel_thread_entry;
     return do_fork(clone_flags | CLONE_VM, 0, &tf);
@@ -310,6 +309,42 @@ put_pgdir(struct mm_struct *mm)
     free_page(kva2page(mm->pgdir));
 }
 
+static void
+destroy_mm(struct mm_struct *mm)
+{
+    if (mm->pgdir != NULL)
+    {
+        list_entry_t *list = &mm->mmap_list;
+        for (list_entry_t *le = list_next(list); le != list; le = list_next(le))
+        {
+            struct vma_struct *vma = le2vma(le, list_link);
+            unmap_range(mm->pgdir, vma->vm_start, vma->vm_end);
+        }
+
+        // VMAs can share an upper-level table. Free the lower tables across
+        // the entire user range before freeing any remaining upper tables.
+        exit_range(mm->pgdir, USERBASE, USERTOP);
+        for (size_t i = PDX1(USERBASE); i <= PDX1(USERTOP - 1); i++)
+        {
+            if (mm->pgdir[i] & PTE_V)
+            {
+                free_page(pde2page(mm->pgdir[i]));
+            }
+        }
+        put_pgdir(mm);
+    }
+    mm_destroy(mm);
+}
+
+static void
+release_mm(struct mm_struct *mm)
+{
+    if (mm != NULL && mm_count_dec(mm) == 0)
+    {
+        destroy_mm(mm);
+    }
+}
+
 //lab5 function3 [待分工] update copy_mm
 static int
 copy_mm(uint32_t clone_flags, struct proc_struct *proc)
@@ -349,12 +384,11 @@ copy_mm(uint32_t clone_flags, struct proc_struct *proc)
     unlock_mm(oldmm);
     if (ret != 0)
     {
-        exit_mmap(mm);
-        put_pgdir(mm);
-        mm_destroy(mm);
+        destroy_mm(mm);
         return ret;
     }
 
+    mm_count_inc(mm);
     proc->mm = mm;
     proc->pgdir = PADDR(mm->pgdir);
     return 0;
@@ -387,13 +421,17 @@ int do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)
     }
     proc->parent = current;
 
-    if (setup_kstack(proc) != 0)
+    int ret = setup_kstack(proc);
+    if (ret != 0)
     {
-        goto bad_fork_cleanup_proc;
+        kfree(proc);
+        return ret;
     }
-    if (copy_mm(clone_flags, proc) != 0)
+    if ((ret = copy_mm(clone_flags, proc)) != 0)
     {
-        goto bad_fork_cleanup_kstack;
+        put_kstack(proc);
+        kfree(proc);
+        return ret;
     }
     copy_thread(proc, stack, tf);
 
@@ -408,12 +446,6 @@ int do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)
     local_intr_restore(intr_flag);
 
     return proc->pid;
-
-bad_fork_cleanup_kstack:
-    put_kstack(proc);
-bad_fork_cleanup_proc:
-    kfree(proc);
-    return -E_NO_MEM;
 }
 
 //lab5 function3 [待分工]
@@ -423,197 +455,200 @@ static int load_icode(unsigned char *binary, size_t size);
 int do_execve(const char *name, size_t len, unsigned char *binary, size_t size)
 {
     struct mm_struct *mm = current->mm;
-
-    if (mm != NULL)
+    char local_name[PROC_NAME_LEN + 1] = {0};
+    if (mm != NULL &&
+        ((len != 0 && !user_mem_check(mm, (uintptr_t)name, len, 0)) ||
+         !user_mem_check(mm, (uintptr_t)binary, size, 0)))
     {
-        // 先切回内核页表，再回收旧的用户地址空间
-        lsatp(boot_pgdir_pa);
-        current->mm = NULL;
-        current->pgdir = boot_pgdir_pa;
-        if (mm_count(mm) == 0)
-        {
-            exit_mmap(mm);
-            put_pgdir(mm);
-            mm_destroy(mm);
-        }
-        else
-        {
-            mm_count_dec(mm);
-        }
+        return -E_INVAL;
+    }
+    if (len > PROC_NAME_LEN)
+    {
+        len = PROC_NAME_LEN;
+    }
+    if (len != 0)
+    {
+        memcpy(local_name, name, len);
     }
 
-    int ret;
-    if ((ret = load_icode(binary, size)) != 0)
+    int ret = load_icode(binary, size);
+    if (ret == 0)
     {
-        goto execve_exit;
+        set_proc_name(current, local_name);
     }
-    set_proc_name(current, name);
-
-execve_exit:
     return ret;
+}
+
+static void
+set_user_trapframe(struct trapframe *tf, uintptr_t entry)
+{
+    memset(tf, 0, sizeof(*tf));
+    tf->gpr.sp = USTACKTOP;
+    tf->epc = entry;
+    tf->status = (read_csr(sstatus) | SSTATUS_SPIE) & ~(SSTATUS_SPP | SSTATUS_SIE);
+}
+
+static int
+load_segment(struct mm_struct *mm, const struct proghdr *ph, const unsigned char *binary)
+{
+    uintptr_t start = ROUNDDOWN(ph->p_va, PGSIZE);
+    uintptr_t end = ROUNDUP(ph->p_va + ph->p_memsz, PGSIZE);
+    list_entry_t *list = &mm->mmap_list;
+    for (list_entry_t *le = list_next(list); le != list; le = list_next(le))
+    {
+        struct vma_struct *vma = le2vma(le, list_link);
+        if (start < vma->vm_end && vma->vm_start < end)
+        {
+            return -E_INVAL_ELF;
+        }
+    }
+
+    uint32_t vm_flags = 0, perm = PTE_U;
+    if (ph->p_flags & (ELF_PF_R | ELF_PF_W))
+    {
+        vm_flags |= VM_READ;
+        perm |= PTE_R;
+    }
+    if (ph->p_flags & ELF_PF_W)
+    {
+        vm_flags |= VM_WRITE;
+        perm |= PTE_W;
+    }
+    if (ph->p_flags & ELF_PF_X)
+    {
+        vm_flags |= VM_EXEC;
+        perm |= PTE_X;
+    }
+
+    int ret = mm_map(mm, start, end - start, vm_flags, NULL);
+    if (ret != 0)
+    {
+        return ret;
+    }
+    uintptr_t file_end = ph->p_va + ph->p_filesz;
+    for (uintptr_t la = start; la < end; la += PGSIZE)
+    {
+        struct Page *page = pgdir_alloc_page(mm->pgdir, la, perm);
+        if (page == NULL)
+        {
+            return -E_NO_MEM;
+        }
+        unsigned char *dst = page2kva(page);
+        memset(dst, 0, PGSIZE);
+        uintptr_t from = (la < ph->p_va) ? ph->p_va : la;
+        uintptr_t to = (file_end < la + PGSIZE) ? file_end : la + PGSIZE;
+        if (from < to)
+        {
+            memcpy(dst + (from - la), binary + ph->p_offset + (from - ph->p_va), to - from);
+        }
+    }
+    return 0;
 }
 
 // load_icode - load an ELF program into the address space of current process
 static int
 load_icode(unsigned char *binary, size_t size)
 {
-    if (current->mm != NULL)
+    struct elfhdr elf;
+    if (size < sizeof(elf))
     {
-        panic("load_icode: current->mm must be empty.\n");
+        return -E_INVAL_ELF;
+    }
+    memcpy(&elf, binary, sizeof(elf));
+    // e_elf starts with class, byte order and identification version.
+    if (elf.e_magic != ELF_MAGIC || elf.e_elf[0] != 2 || elf.e_elf[1] != 1 ||
+        elf.e_elf[2] != 1 || elf.e_type != 2 || elf.e_machine != 243 ||
+        elf.e_version != 1 || elf.e_ehsize != sizeof(elf) ||
+        elf.e_phentsize != sizeof(struct proghdr) || elf.e_phnum == 0 ||
+        elf.e_phoff < sizeof(elf) || elf.e_phoff > size ||
+        elf.e_phnum > (size - elf.e_phoff) / sizeof(struct proghdr))
+    {
+        return -E_INVAL_ELF;
     }
 
-    int ret = -E_NO_MEM;
-    struct mm_struct *mm;
-
-    // (1) create a new mm for current process
-    if ((mm = mm_create()) == NULL)
+    struct mm_struct *mm = mm_create();
+    if (mm == NULL)
     {
-        goto bad_mm;
+        return -E_NO_MEM;
     }
-    // (2) allocate a new pgdir
-    if (setup_pgdir(mm) != 0)
+    int ret = setup_pgdir(mm);
+    if (ret != 0)
     {
-        goto bad_pgdir_cleanup_mm;
+        goto failed;
     }
 
-    struct elfhdr *elf = (struct elfhdr *)binary;
-    if (elf->e_magic != ELF_MAGIC)
+    const uintptr_t stack_base = USTACKTOP - USTACKSIZE;
+    bool entry_mapped = 0;
+    for (size_t i = 0; i < elf.e_phnum; i++)
     {
-        ret = -E_INVAL_ELF;
-        goto bad_elf_cleanup_pgdir;
-    }
-    if (elf->e_phnum < 1 || elf->e_phnum > 65536U / sizeof(struct proghdr))
-    {
-        ret = -E_INVAL_ELF;
-        goto bad_elf_cleanup_pgdir;
-    }
-    struct proghdr *ph = (struct proghdr *)(binary + elf->e_phoff);
-
-    // (3) copy TEXT/DATA section, and build BSS section
-    int i;
-    for (i = 0; i < elf->e_phnum; i++, ph++)
-    {
-        if (ph->p_type != ELF_PT_LOAD)
+        struct proghdr ph;
+        memcpy(&ph, binary + elf.e_phoff + i * sizeof(ph), sizeof(ph));
+        if (ph.p_type != ELF_PT_LOAD)
         {
             continue;
         }
-        if (ph->p_filesz > ph->p_memsz)
+        if (ph.p_filesz > ph.p_memsz || ph.p_offset > size || ph.p_filesz > size - ph.p_offset)
         {
             ret = -E_INVAL_ELF;
-            goto bad_cleanup_mmap;
+            goto failed;
         }
-
-        uint32_t vm_flags = VM_READ;
-        if (ph->p_flags & ELF_PF_X)
+        if (ph.p_memsz == 0)
         {
-            vm_flags |= VM_EXEC;
+            continue;
         }
-        if (ph->p_flags & ELF_PF_W)
+        if (ph.p_va < USERBASE || ph.p_va >= stack_base || ph.p_memsz > stack_base - ph.p_va ||
+            !(ph.p_flags & (ELF_PF_R | ELF_PF_W | ELF_PF_X)))
         {
-            vm_flags |= VM_WRITE;
+            ret = -E_INVAL_ELF;
+            goto failed;
         }
-
-        uint32_t perm = PTE_U | PTE_V;
-        if (vm_flags & VM_READ)
+        if ((ret = load_segment(mm, &ph, binary)) != 0)
         {
-            perm |= PTE_R;
+            goto failed;
         }
-        if (vm_flags & VM_WRITE)
+        if ((ph.p_flags & ELF_PF_X) && ph.p_va <= elf.e_entry && elf.e_entry < ph.p_va + ph.p_memsz)
         {
-            perm |= PTE_W;
-        }
-        if (vm_flags & VM_EXEC)
-        {
-            perm |= PTE_X;
-        }
-
-        if ((ret = mm_map(mm, ph->p_va, ph->p_memsz, vm_flags, NULL)) != 0)
-        {
-            goto bad_cleanup_mmap;
-        }
-
-        uintptr_t start = ph->p_va;
-        uintptr_t end = ph->p_va + ph->p_memsz;
-        uintptr_t filesz_end = ph->p_va + ph->p_filesz;
-        uintptr_t la = ROUNDDOWN(start, PGSIZE);
-        while (start < end)
-        {
-            struct Page *page = pgdir_alloc_page(mm->pgdir, la, perm);
-            if (page == NULL)
-            {
-                ret = -E_NO_MEM;
-                goto bad_cleanup_mmap;
-            }
-            size_t off = start - la;
-            size_t bytes = PGSIZE - off;
-            if (bytes > end - start)
-            {
-                bytes = end - start;
-            }
-            char *dst = (char *)page2kva(page) + off;
-            if (start < filesz_end)
-            {
-                size_t copy = bytes;
-                if (copy > filesz_end - start)
-                {
-                    copy = filesz_end - start;
-                }
-                memcpy(dst, binary + ph->p_offset + (start - ph->p_va), copy);
-                if (copy < bytes)
-                {
-                    memset(dst + copy, 0, bytes - copy);
-                }
-            }
-            else
-            {
-                memset(dst, 0, bytes);
-            }
-            start += bytes;
-            la += PGSIZE;
+            entry_mapped = 1;
         }
     }
-
-    // (4) allocate and map the user stack
-    if ((ret = mm_map(mm, USTACKTOP - USTACKSIZE, USTACKSIZE,
-                      VM_READ | VM_WRITE | VM_STACK, NULL)) != 0)
+    if (!entry_mapped || (elf.e_entry & 1))
     {
-        goto bad_cleanup_mmap;
+        ret = -E_INVAL_ELF;
+        goto failed;
     }
-    for (i = 0; i < USTACKPAGE; i++)
+
+    ret = mm_map(mm, stack_base, USTACKSIZE, VM_READ | VM_WRITE | VM_STACK, NULL);
+    if (ret != 0)
     {
-        if (pgdir_alloc_page(mm->pgdir, USTACKTOP - (i + 1) * PGSIZE,
-                             PTE_U | PTE_R | PTE_W) == NULL)
+        goto failed;
+    }
+    for (uintptr_t la = stack_base; la < USTACKTOP; la += PGSIZE)
+    {
+        struct Page *page = pgdir_alloc_page(mm->pgdir, la, PTE_U | PTE_R | PTE_W);
+        if (page == NULL)
         {
             ret = -E_NO_MEM;
-            goto bad_cleanup_mmap;
+            goto failed;
         }
+        memset(page2kva(page), 0, PGSIZE);
     }
 
-    // (5) commit the new address space
+    // The ELF and the process name may reside in the old user image.
+    struct mm_struct *oldmm = current->mm;
+    mm_count_inc(mm);
     current->mm = mm;
     current->pgdir = PADDR(mm->pgdir);
-    lsatp(PADDR(mm->pgdir));
+    lsatp(current->pgdir);
     flush_tlb();
-
-    // (6) if this exec comes from a system call, the live trapframe has to be
-    //     rewritten so that sret returns to the new program entry
-    struct trapframe *tf = current->tf;
-    if (tf != NULL && !trap_in_kernel(tf))
+    if (oldmm != NULL && current->tf != NULL && !trap_in_kernel(current->tf))
     {
-        tf->gpr.sp = USTACKTOP;
-        tf->gpr.a0 = 0;
-        tf->epc = elf->e_entry;
-        tf->status = (read_csr(sstatus) | SSTATUS_SPIE) & ~SSTATUS_SPP;
+        set_user_trapframe(current->tf, elf.e_entry);
     }
+    release_mm(oldmm);
     return 0;
 
-bad_cleanup_mmap:
-    exit_mmap(mm);
-bad_elf_cleanup_pgdir:
-    put_pgdir(mm);
-bad_pgdir_cleanup_mm:
-    mm_destroy(mm);
-bad_mm:
+failed:
+    destroy_mm(mm);
     return ret;
 }
 
@@ -628,22 +663,76 @@ kernel_execve(const char *name, unsigned char *binary, size_t size)
         return ret;
     }
 
-    struct elfhdr *elf = (struct elfhdr *)binary;
+    struct elfhdr elf;
     struct trapframe tf;
-    memset(&tf, 0, sizeof(tf));
-    tf.gpr.sp = USTACKTOP;
-    tf.gpr.a0 = 0;
-    tf.epc = elf->e_entry;
-    tf.status = (read_csr(sstatus) | SSTATUS_SPIE) & ~SSTATUS_SPP;
-
+    memcpy(&elf, binary, sizeof(elf));
+    set_user_trapframe(&tf, elf.e_entry);
     current->tf = &tf;
-    asm volatile(
-        "mv sp, %0\n"
-        "j __trapret\n"
-        :
-        : "r"(&tf)
-        : "memory");
-    return ret; // never reached
+    forkrets(&tf);
+    __builtin_unreachable();
+}
+
+// do_wait - wait for a child process (pid) to become a zombie, reclaim it
+int do_wait(int pid, int *code_store)
+{
+    if (code_store != NULL && !user_mem_check(current->mm, (uintptr_t)code_store, sizeof(int), 1))
+    {
+        return -E_INVAL;
+    }
+
+    bool intr_flag;
+    local_intr_save(intr_flag);
+    for (;;)
+    {
+        struct proc_struct *child;
+        if (pid == 0)
+        {
+            child = current->cptr;
+            while (child != NULL && child->state != PROC_ZOMBIE)
+            {
+                child = child->optr;
+            }
+            if (child == NULL && current->cptr == NULL)
+            {
+                break;
+            }
+        }
+        else
+        {
+            child = find_proc(pid);
+            if (child == NULL || child->parent != current)
+            {
+                break;
+            }
+        }
+
+        if (child != NULL && child->state == PROC_ZOMBIE)
+        {
+            if (code_store != NULL &&
+                !copy_to_user(current->mm, code_store, &child->exit_code, sizeof(int)))
+            {
+                local_intr_restore(intr_flag);
+                return -E_INVAL;
+            }
+            unhash_proc(child);
+            remove_links(child);
+            local_intr_restore(intr_flag);
+            put_kstack(child);
+            kfree(child);
+            return 0;
+        }
+
+        current->state = PROC_SLEEPING;
+        current->wait_state = WT_CHILD;
+        schedule();
+        if (current->flags & PF_EXITING)
+        {
+            local_intr_restore(intr_flag);
+            do_exit(-E_KILLED);
+        }
+    }
+    local_intr_restore(intr_flag);
+    return -E_BAD_PROC;
 }
 
 //lab5 function4 [待分工]
@@ -664,18 +753,10 @@ int do_exit(int error_code)
     if (mm != NULL)
     {
         lsatp(boot_pgdir_pa);
+        flush_tlb();
         current->mm = NULL;
         current->pgdir = boot_pgdir_pa;
-        if (mm_count(mm) == 0)
-        {
-            exit_mmap(mm);
-            put_pgdir(mm);
-            mm_destroy(mm);
-        }
-        else
-        {
-            mm_count_dec(mm);
-        }
+        release_mm(mm);
     }
     current->state = PROC_ZOMBIE;
     current->exit_code = error_code;
@@ -715,85 +796,6 @@ int do_exit(int error_code)
     panic("do_exit will not return!!\n");
 }
 
-// do_wait - wait for a child process (pid) to become a zombie, reclaim it
-int do_wait(int pid, int *code_store)
-{
-    struct mm_struct *mm = current->mm;
-    if (code_store != NULL)
-    {
-        if (!user_mem_check(mm, (uintptr_t)code_store, sizeof(int), 1))
-        {
-            return -E_INVAL;
-        }
-    }
-
-    struct proc_struct *proc;
-    bool intr_flag, haskid;
-
-repeat:
-    haskid = 0;
-    if (pid != 0)
-    {
-        proc = find_proc(pid);
-        if (proc != NULL && proc->parent == current)
-        {
-            haskid = 1;
-            if (proc->state == PROC_ZOMBIE)
-            {
-                goto found;
-            }
-        }
-    }
-    else
-    {
-        list_entry_t *le = &proc_list;
-        while ((le = list_next(le)) != &proc_list)
-        {
-            proc = le2proc(le, list_link);
-            if (proc->parent == current)
-            {
-                haskid = 1;
-                if (proc->state == PROC_ZOMBIE)
-                {
-                    goto found;
-                }
-            }
-        }
-    }
-
-    if (haskid)
-    {
-        // there is a child, but it is not a zombie yet: sleep and wait
-        current->state = PROC_SLEEPING;
-        current->wait_state = WT_CHILD;
-        schedule();
-        if (current->flags & PF_EXITING)
-        {
-            do_exit(-E_KILLED);
-        }
-        goto repeat;
-    }
-    return -E_BAD_PROC;
-
-found:
-    if (proc == idleproc || proc == initproc)
-    {
-        panic("wait idleproc or initproc.\n");
-    }
-    if (code_store != NULL)
-    {
-        *code_store = proc->exit_code;
-    }
-    local_intr_save(intr_flag);
-    {
-        unhash_proc(proc);
-        remove_links(proc);
-    }
-    local_intr_restore(intr_flag);
-    put_kstack(proc);
-    kfree(proc);
-    return 0;
-}
 
 // do_kill - set PF_EXITING on the target process, it will exit at the next
 //           return to user mode
@@ -848,11 +850,12 @@ static int
 user_main(void *arg)
 {
 #ifdef TEST
-    KERNEL_EXECVE2(TEST, TESTSTART, TESTSIZE);
+    int ret = KERNEL_EXECVE2(TEST, TESTSTART, TESTSIZE);
 #else
-    KERNEL_EXECVE(exit);
+    int ret = KERNEL_EXECVE(exit);
 #endif
-    panic("user_main execve failed.\n");
+    cprintf("user_main execve failed: %d.\n", ret);
+    return ret;
 }
 
 // init_main - the second kernel thread, it creates user_main and waits for it
@@ -865,14 +868,29 @@ init_main(void *arg)
         panic("create user_main failed.\n");
     }
 
-    while (do_wait(0, NULL) == 0)
+    bool reported = 0;
+    for (;;)
     {
-        schedule();
-    }
+        while (do_wait(0, NULL) == 0)
+        {
+        }
+        if (!reported)
+        {
+            cprintf("all user-mode processes have quit.\n");
+            cprintf("init check memory pass.\n");
+            reported = 1;
+        }
 
-    cprintf("all user-mode processes have quit.\n");
-    cprintf("init check memory pass.\n");
-    return 0;
+        bool intr_flag;
+        local_intr_save(intr_flag);
+        if (current->cptr == NULL)
+        {
+            current->state = PROC_SLEEPING;
+            current->wait_state = WT_CHILD;
+            schedule();
+        }
+        local_intr_restore(intr_flag);
+    }
 }
 
 void proc_init(void)

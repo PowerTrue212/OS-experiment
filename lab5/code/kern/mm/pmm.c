@@ -225,6 +225,10 @@ void pmm_init(void)
     boot_pgdir_va = (pte_t *)boot_page_table_sv39;
     boot_pgdir_pa = PADDR(boot_pgdir_va);
 
+    // The identity mapping is only needed before jumping to kern_init.
+    boot_pgdir_va[PDX1(PADDR(KERNBASE))] = 0;
+    flush_tlb();
+
     check_pgdir();
 
     static_assert(KERNBASE % PTSIZE == 0 && KERNTOP % PTSIZE == 0);
@@ -256,7 +260,7 @@ pte_t *get_pte(pde_t *pgdir, uintptr_t la, bool create)
         set_page_ref(page, 1);
         uintptr_t pa = page2pa(page);
         memset(KADDR(pa), 0, PGSIZE);
-        *pdep1 = pte_create(page2ppn(page), PTE_U | PTE_V);
+        *pdep1 = ptd_create(page2ppn(page));
     }
 
     pde_t *pdep0 = &((pde_t *)KADDR(PDE_ADDR(*pdep1)))[PDX0(la)];
@@ -270,7 +274,7 @@ pte_t *get_pte(pde_t *pgdir, uintptr_t la, bool create)
         set_page_ref(page, 1);
         uintptr_t pa = page2pa(page);
         memset(KADDR(pa), 0, PGSIZE);
-        *pdep0 = pte_create(page2ppn(page), PTE_U | PTE_V);
+        *pdep0 = ptd_create(page2ppn(page));
     }
     return &((pte_t *)KADDR(PDE_ADDR(*pdep0)))[PTX(la)];
 }
@@ -392,8 +396,8 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
 
 
 //lab5 function3 [待分工]
-// copy_range - copy the content of one page table range [start, end) from "from"
-//              to "to", and build the corresponding page table entries in "to"
+// Copy the mappings into the child. For COW, the caller write-protects
+// the parent only after every child range has been successfully installed.
 int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool share)
 {
     assert(start % PGSIZE == 0 && end % PGSIZE == 0);
@@ -408,10 +412,28 @@ int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool shar
             continue;
         }
         // only the valid user page table entry needs to be copied
-        if (*ptep & PTE_V)
+        if ((*ptep & (PTE_V | PTE_U)) == (PTE_V | PTE_U))
         {
-            uint32_t perm = (*ptep & PTE_USER);
+            uint32_t perm = *ptep & PTE_USER;
             struct Page *page = pte2page(*ptep);
+            if (share)
+            {
+                if (*ptep & (PTE_W | PTE_COW))
+                {
+                    perm = (perm & ~PTE_W) | PTE_COW;
+                }
+                int ret = page_insert(to, page, start, perm);
+                if (ret != 0)
+                {
+                    return ret;
+                }
+                start += PGSIZE;
+                continue;
+            }
+            if (*ptep & PTE_COW)
+            {
+                perm |= PTE_W;
+            }
             struct Page *npage = alloc_page();
             if (npage == NULL)
             {
@@ -480,7 +502,7 @@ int page_insert(pde_t *pgdir, struct Page *page, uintptr_t la, uint32_t perm)
 // edited are the ones currently in use by the processor.
 void tlb_invalidate(pde_t *pgdir, uintptr_t la)
 {
-    asm volatile("sfence.vma %0" : : "r"(la));
+    asm volatile("sfence.vma %0" : : "r"(la) : "memory");
 }
 
 // pgdir_alloc_page - call alloc_page & page_insert functions to
@@ -545,7 +567,7 @@ static void check_pgdir(void)
     assert((ptep = get_pte(boot_pgdir_va, PGSIZE, 0)) != NULL);
     assert(*ptep & PTE_U);
     assert(*ptep & PTE_W);
-    assert(boot_pgdir_va[0] & PTE_U);
+    assert((boot_pgdir_va[0] & PTE_U) == 0);
     assert(page_ref(p2) == 1);
 
     assert(page_insert(boot_pgdir_va, p1, PGSIZE, 0) == 0);
