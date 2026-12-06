@@ -158,7 +158,7 @@ void interrupt_handler(struct trapframe *tf)
     }
 }
 
-//lab5 function1 [待分工] update exception_handler
+//lab5 function1 2511794 update exception_handler
 void exception_handler(struct trapframe *tf)
 {
     switch (tf->cause)
@@ -201,6 +201,7 @@ void exception_handler(struct trapframe *tf)
         cprintf("Load page fault\n");
         break;
     case CAUSE_STORE_PAGE_FAULT:
+        //lab5 challenge COW 2512075
         if (!trap_in_kernel(tf) && current != NULL &&
             resolve_cow_fault(current->mm, tf->tval) == 0)
         {

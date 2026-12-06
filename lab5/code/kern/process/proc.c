@@ -84,7 +84,7 @@ void switch_to(struct context *from, struct context *to);
 
 //lab4 请补充你在lab4中的代码
 //LAB4 function2 2512075
-//lab5 function2 [待分工] update alloc_proc
+//lab5 function2 2512075 update alloc_proc
 static struct proc_struct *
 alloc_proc(void)
 {
@@ -253,7 +253,7 @@ find_proc(int pid)
     return NULL;
 }
 
-//lab5 function2 [待分工] update kernel_thread
+//lab5 function2 2512075 update kernel_thread
 int kernel_thread(int (*fn)(void *), void *arg, uint32_t clone_flags)
 {
     struct trapframe tf;
@@ -345,7 +345,7 @@ release_mm(struct mm_struct *mm)
     }
 }
 
-//lab5 function3 [待分工] update copy_mm
+//lab5 function3 2511440 update copy_mm
 static int
 copy_mm(uint32_t clone_flags, struct proc_struct *proc)
 {
@@ -394,7 +394,7 @@ copy_mm(uint32_t clone_flags, struct proc_struct *proc)
     return 0;
 }
 
-//lab5 function2 [待分工]
+//lab5 function2 2512075
 static void
 copy_thread(struct proc_struct *proc, uintptr_t stack, struct trapframe *tf)
 {
@@ -406,49 +406,6 @@ copy_thread(struct proc_struct *proc, uintptr_t stack, struct trapframe *tf)
     proc->context.sp = (uintptr_t)(proc->tf);
 }
 
-// do_fork - create a new process/thread, and return its pid
-int do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)
-{
-    if (nr_process >= MAX_PROCESS)
-    {
-        return -E_NO_FREE_PROC;
-    }
-
-    struct proc_struct *proc = alloc_proc();
-    if (proc == NULL)
-    {
-        return -E_NO_MEM;
-    }
-    proc->parent = current;
-
-    int ret = setup_kstack(proc);
-    if (ret != 0)
-    {
-        kfree(proc);
-        return ret;
-    }
-    if ((ret = copy_mm(clone_flags, proc)) != 0)
-    {
-        put_kstack(proc);
-        kfree(proc);
-        return ret;
-    }
-    copy_thread(proc, stack, tf);
-
-    bool intr_flag;
-    local_intr_save(intr_flag);
-    {
-        proc->pid = get_pid();
-        hash_proc(proc);
-        set_links(proc);
-        wakeup_proc(proc);
-    }
-    local_intr_restore(intr_flag);
-
-    return proc->pid;
-}
-
-//lab5 function3 [待分工]
 static int load_icode(unsigned char *binary, size_t size);
 
 // do_execve - replace the image of current process with the program in binary
@@ -672,6 +629,7 @@ kernel_execve(const char *name, unsigned char *binary, size_t size)
     __builtin_unreachable();
 }
 
+//lab5 function2 2511794
 // do_wait - wait for a child process (pid) to become a zombie, reclaim it
 int do_wait(int pid, int *code_store)
 {
@@ -735,7 +693,50 @@ int do_wait(int pid, int *code_store)
     return -E_BAD_PROC;
 }
 
-//lab5 function4 [待分工]
+//lab5 function3 2511440
+// do_fork - create a new process/thread, and return its pid
+int do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)
+{
+    if (nr_process >= MAX_PROCESS)
+    {
+        return -E_NO_FREE_PROC;
+    }
+
+    struct proc_struct *proc = alloc_proc();
+    if (proc == NULL)
+    {
+        return -E_NO_MEM;
+    }
+    proc->parent = current;
+
+    int ret = setup_kstack(proc);
+    if (ret != 0)
+    {
+        kfree(proc);
+        return ret;
+    }
+    if ((ret = copy_mm(clone_flags, proc)) != 0)
+    {
+        put_kstack(proc);
+        kfree(proc);
+        return ret;
+    }
+    copy_thread(proc, stack, tf);
+
+    bool intr_flag;
+    local_intr_save(intr_flag);
+    {
+        proc->pid = get_pid();
+        hash_proc(proc);
+        set_links(proc);
+        wakeup_proc(proc);
+    }
+    local_intr_restore(intr_flag);
+
+    return proc->pid;
+}
+
+//lab5 function4 2511794
 // do_exit - called by sys_exit: release the address space, turn into a zombie
 //           and let the scheduler switch to another process
 int do_exit(int error_code)
@@ -844,7 +845,7 @@ int do_yield(void)
 
 #define KERNEL_EXECVE2(x, xstart, xsize) __KERNEL_EXECVE2(x, xstart, xsize)
 
-//lab5 function2 [待分工]
+//lab5 function2 2512075
 // user_main - the kernel thread that turns itself into the first user process
 static int
 user_main(void *arg)
@@ -858,6 +859,7 @@ user_main(void *arg)
     return ret;
 }
 
+//lab5 function2 2511794
 // init_main - the second kernel thread, it creates user_main and waits for it
 static int
 init_main(void *arg)

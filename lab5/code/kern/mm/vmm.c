@@ -202,7 +202,7 @@ out:
     return ret;
 }
 
-//lab5 function3 [待分工]
+//lab5 function3 2511440
 // Duplicate the VMAs and share their physical pages using copy-on-write.
 int dup_mmap(struct mm_struct *to, struct mm_struct *from)
 {
@@ -270,6 +270,7 @@ bool copy_from_user(struct mm_struct *mm, void *dst, const void *src, size_t len
     return 1;
 }
 
+//lab5 challenge COW 2512075
 int resolve_cow_fault(struct mm_struct *mm, uintptr_t addr)
 {
     if (mm == NULL || !user_mem_check(mm, addr, 1, 1))

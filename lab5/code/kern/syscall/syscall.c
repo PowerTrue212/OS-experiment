@@ -32,7 +32,7 @@ static int (*syscalls[])(uint64_t arg[]) = {
 
 #define NUM_SYSCALLS        ((sizeof(syscalls)) / (sizeof(syscalls[0])))
 
-//lab5 function1 [待分工]
+//lab5 function1 2511794
 /* syscall - get the syscall number and arguments from current->tf, dispatch to
  *           the corresponding sys_* function, and store the return value
  *           back into the register a0 of the user trapframe */
