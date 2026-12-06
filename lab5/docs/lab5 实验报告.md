@@ -215,6 +215,24 @@ stateDiagram-v2
 | 物理页回收 | `cow` 与 `testbss` 运行前和完全回收后空闲物理页一致（31,555 → 31,555） |
 | COW 路径与 OOM 回滚 | 实测观测到多引用拷贝与单引用原地恢复；临时注入 `-E_NO_MEM` 验证父页保持可写、二次 `fork` 成功（31,544 → 31,544） |
 
+make grade结果显示
+![make grade结果显示](make_grade.png)
+
+gdb调试结果
+用"三窗口 / 双重 gdb"观察一次完整的系统调用往返：用户态 `ecall` 触发异常 → 内核在 S 态处理 → `sret` 返回用户态。
+
+make debug窗口：
+![make debug窗口](prompt/make_debug.png)
+
+gdb调试窗口2：
+![gdb调试窗口2-1](prompt/窗口2%20(1).png)
+![gdb调试窗口2-2](prompt/窗口2%20(2).png)
+![gdb调试窗口2-3](prompt/窗口2%20(3).png)
+
+gdb调试窗口3：
+![gdb调试窗口3-1](prompt/窗口3%20(1).png)
+![gdb调试窗口3-2](prompt/窗口3%20(2).png)
+
 ---
 
 ## 七、重要知识点与 OS 原理对照
