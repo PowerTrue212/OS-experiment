@@ -185,8 +185,23 @@ stateDiagram-v2
 ### 4.8 分支任务：双重 GDB 调试系统调用与返回
 
 **负责人**：2511794-宋昕睿。
+详细流程见：[分支任务_gdb调试系统调用.md](prompt/分支任务_gdb调试系统调用.md)
 
-> （预留位置：待宋昕睿合并双重 GDB 观测 `ecall` / `sret` 的流程记录、QEMU TCG 翻译源码分析与调试截图。）
+gdb调试结果
+用"三窗口 / 双重 gdb"观察一次完整的系统调用往返：用户态 `ecall` 触发异常 → 内核在 S 态处理 → `sret` 返回用户态。
+
+make debug窗口：
+![make debug窗口](prompt/make_debug.png)
+
+gdb调试窗口2：
+![gdb调试窗口2-1](prompt/窗口2%20(1).png)
+![gdb调试窗口2-2](prompt/窗口2%20(2).png)
+![gdb调试窗口2-3](prompt/窗口2%20(3).png)
+
+gdb调试窗口3：
+![gdb调试窗口3-1](prompt/窗口3%20(1).png)
+![gdb调试窗口3-2](prompt/窗口3%20(2).png)
+
 
 ---
 
@@ -217,21 +232,6 @@ stateDiagram-v2
 
 make grade结果显示
 ![make grade结果显示](make_grade.png)
-
-gdb调试结果
-用"三窗口 / 双重 gdb"观察一次完整的系统调用往返：用户态 `ecall` 触发异常 → 内核在 S 态处理 → `sret` 返回用户态。
-
-make debug窗口：
-![make debug窗口](prompt/make_debug.png)
-
-gdb调试窗口2：
-![gdb调试窗口2-1](prompt/窗口2%20(1).png)
-![gdb调试窗口2-2](prompt/窗口2%20(2).png)
-![gdb调试窗口2-3](prompt/窗口2%20(3).png)
-
-gdb调试窗口3：
-![gdb调试窗口3-1](prompt/窗口3%20(1).png)
-![gdb调试窗口3-2](prompt/窗口3%20(2).png)
 
 ---
 
