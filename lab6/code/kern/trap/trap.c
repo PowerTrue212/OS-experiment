@@ -23,8 +23,13 @@ static void print_ticks()
 {
     cprintf("%d ticks\n", TICK_NUM);
 #ifdef DEBUG_GRADE
-    cprintf("End of Test.\n");
-    panic("EOT: kernel seems ok.");
+    // Tests such as spin need several scheduler ticks before exiting.
+    if (current == idleproc && initproc != NULL &&
+        initproc->state == PROC_SLEEPING && initproc->cptr == NULL)
+    {
+        cprintf("End of Test.\n");
+        panic("EOT: kernel seems ok.");
+    }
 #endif
 }
 
@@ -95,12 +100,137 @@ void print_regs(struct pushregs *gpr)
 
 extern struct mm_struct *check_mm_struct;
 
-//lab6 function1-2 YOUR CODE update interrupt_handler
+//lab3/lab5: interrupt_handler
+void interrupt_handler(struct trapframe *tf)
+{
+    uintptr_t cause = tf->cause & ~((uintptr_t)1 << (sizeof(uintptr_t) * 8 - 1));
+
+    switch (cause)
+    {
+    case IRQ_U_SOFT:
+        cprintf("User software interrupt\n");
+        break;
+    case IRQ_S_SOFT:
+        cprintf("Supervisor software interrupt\n");
+        break;
+    case IRQ_H_SOFT:
+        cprintf("Hypervisor software interrupt\n");
+        break;
+    case IRQ_M_SOFT:
+        cprintf("Machine software interrupt\n");
+        break;
+    case IRQ_U_TIMER:
+        cprintf("User timer interrupt\n");
+        break;
+    case IRQ_S_TIMER:
+        clock_set_next_event();
+        ticks++;
+        if (ticks % TICK_NUM == 0)
+        {
+            print_ticks();
+            // 时间片用完，请求调度器切换到其它进程
+            current->need_resched = 1;
+        }
+        //lab6 function1-2 YOUR CODE update interrupt_handler
+        break;
+    case IRQ_H_TIMER:
+        cprintf("Hypervisor timer interrupt\n");
+        break;
+    case IRQ_M_TIMER:
+        cprintf("Machine timer interrupt\n");
+        break;
+    case IRQ_U_EXT:
+        cprintf("User external interrupt\n");
+        break;
+    case IRQ_S_EXT:
+        cprintf("Supervisor external interrupt\n");
+        break;
+    case IRQ_H_EXT:
+        cprintf("Hypervisor external interrupt\n");
+        break;
+    case IRQ_M_EXT:
+        cprintf("Machine external interrupt\n");
+        break;
+    default:
+        cprintf("Unknown interrupt: cause %lu\n", (unsigned long)cause);
+        print_trapframe(tf);
+        break;
+    }
+}
 
 void kernel_execve_ret(struct trapframe *tf, uintptr_t kstacktop);
 
 
-//lab5 请补充你在lab5中的代码
+//lab5: exception_handler
+void exception_handler(struct trapframe *tf)
+{
+    switch (tf->cause)
+    {
+    case CAUSE_USER_ECALL:
+        // 用户态系统调用：先把 epc 前移到下一条指令（这样 fork 复制出的
+        // 子进程上下文也不会重复执行 ecall），再交给 syscall 分发
+        tf->epc += 4;
+        syscall();
+        return;
+
+    case CAUSE_MISALIGNED_FETCH:
+        cprintf("Instruction address misaligned\n");
+        break;
+    case CAUSE_FETCH_ACCESS:
+        cprintf("Instruction access fault\n");
+        break;
+    case CAUSE_ILLEGAL_INSTRUCTION:
+        cprintf("Illegal instruction\n");
+        break;
+    case CAUSE_BREAKPOINT:
+        cprintf("Breakpoint\n");
+        break;
+    case CAUSE_MISALIGNED_LOAD:
+        cprintf("Load address misaligned\n");
+        break;
+    case CAUSE_LOAD_ACCESS:
+        cprintf("Load access fault\n");
+        break;
+    case CAUSE_MISALIGNED_STORE:
+        cprintf("Store/AMO address misaligned\n");
+        break;
+    case CAUSE_STORE_ACCESS:
+        cprintf("Store/AMO access fault\n");
+        break;
+    case CAUSE_FETCH_PAGE_FAULT:
+        cprintf("Instruction page fault\n");
+        break;
+    case CAUSE_LOAD_PAGE_FAULT:
+        cprintf("Load page fault\n");
+        break;
+    case CAUSE_STORE_PAGE_FAULT:
+        //lab5 challenge COW
+        if (!trap_in_kernel(tf) && current != NULL &&
+            resolve_cow_fault(current->mm, tf->tval) == 0)
+        {
+            // Retry the faulting store with its writable mapping.
+            return;
+        }
+        cprintf("Store/AMO page fault\n");
+        break;
+
+    default:
+        print_trapframe(tf);
+        panic("unhandled exception: cause = 0x%lx\n", tf->cause);
+    }
+
+    if (!trap_in_kernel(tf))
+    {
+        // 用户态访问非法地址等异常：打印现场后杀掉该进程，而不是让内核崩溃
+        print_trapframe(tf);
+        current->flags |= PF_EXITING;
+    }
+    else
+    {
+        print_trapframe(tf);
+        panic("kernel exception: cause = 0x%lx\n", tf->cause);
+    }
+}
 
 
 static inline void trap_dispatch(struct trapframe *tf)
