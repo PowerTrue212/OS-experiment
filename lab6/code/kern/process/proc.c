@@ -82,7 +82,7 @@ void kernel_thread_entry(void);
 void forkrets(struct trapframe *tf);
 void switch_to(struct context *from, struct context *to);
 
-//lab6 function1-1 YOUR CODE update alloc_proc
+//lab6 function1-1 2511440 update alloc_proc
 static struct proc_struct *
 alloc_proc(void)
 {
@@ -106,6 +106,12 @@ alloc_proc(void)
         proc->cptr = proc->yptr = proc->optr = NULL;
         list_init(&(proc->list_link));
         list_init(&(proc->hash_link));
+        proc->rq = NULL;
+        list_init(&(proc->run_link));
+        proc->time_slice = 0;
+        skew_heap_init(&(proc->lab6_run_pool));
+        proc->lab6_stride = 0;
+        proc->lab6_priority = 0;
     }
     return proc;
 }

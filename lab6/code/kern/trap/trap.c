@@ -123,15 +123,17 @@ void interrupt_handler(struct trapframe *tf)
         cprintf("User timer interrupt\n");
         break;
     case IRQ_S_TIMER:
+        //lab6 function1-2 2511440 update interrupt_handler
         clock_set_next_event();
         ticks++;
         if (ticks % TICK_NUM == 0)
         {
             print_ticks();
-            // 时间片用完，请求调度器切换到其它进程
-            current->need_resched = 1;
         }
-        //lab6 function1-2 YOUR CODE update interrupt_handler
+        if (current != NULL)
+        {
+            sched_class_proc_tick(current);
+        }
         break;
     case IRQ_H_TIMER:
         cprintf("Hypervisor timer interrupt\n");
