@@ -5,6 +5,11 @@
 #include <stdio.h>
 #include <assert.h>
 #include <default_sched.h>
+#include <extra_sched.h>
+
+#ifndef SCHED_ALGO
+#define SCHED_ALGO SCHED_ALGO_STRIDE
+#endif
 
 // the list of timer
 static list_entry_t timer_list;
@@ -48,11 +53,35 @@ void sched_class_proc_tick(struct proc_struct *proc)
 
 static struct run_queue __rq;
 
+static struct sched_class *
+sched_class_for_algo(void)
+{
+#if SCHED_ALGO == SCHED_ALGO_RR
+    return &default_sched_class;
+#elif SCHED_ALGO == SCHED_ALGO_STRIDE
+    return &stride_sched_class;
+#elif SCHED_ALGO == SCHED_ALGO_FIFO
+    return &fifo_sched_class;
+#elif SCHED_ALGO == SCHED_ALGO_PRIO_PREEMPT
+    return &priority_preempt_sched_class;
+#elif SCHED_ALGO == SCHED_ALGO_PRIO_NONPREEMPT
+    return &priority_nonpreempt_sched_class;
+#elif SCHED_ALGO == SCHED_ALGO_PRIO_AGING
+    return &priority_aging_sched_class;
+#elif SCHED_ALGO == SCHED_ALGO_LOTTERY
+    return &lottery_sched_class;
+#elif SCHED_ALGO == SCHED_ALGO_WRR
+    return &wrr_sched_class;
+#else
+    return &stride_sched_class;
+#endif
+}
+
 void sched_init(void)
 {
     list_init(&timer_list);
 
-    sched_class = &stride_sched_class;
+    sched_class = sched_class_for_algo();
 
     rq = &__rq;
     rq->max_time_slice = MAX_TIME_SLICE;

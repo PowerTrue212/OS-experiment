@@ -1,4 +1,7 @@
 PROJ	:= lab6
+# 1=RR, 2=Stride, 3=FIFO, 4=Priority(preemptive),
+# 5=Priority(nonpreemptive), 6=Priority+aging, 7=Lottery, 8=WRR
+SCHED_ALGO ?= 2
 EMPTY	:=
 SPACE	:= $(EMPTY) $(EMPTY)
 SLASH	:= /
@@ -159,6 +162,7 @@ KSRCDIR		+= kern/init \
 			   kern/syscall
 
 KCFLAGS		+= $(addprefix -I,$(KINCLUDE))
+KCFLAGS		+= -DSCHED_ALGO=$(SCHED_ALGO)
 
 $(call add_files_cc,$(call listf_cc,$(KSRCDIR)),kernel,$(KCFLAGS))
 
@@ -241,7 +245,7 @@ run-nox-%: build-%
 	$(V)$(QEMU) $(QEMUOPTS)
 
 build-%:
-	$(V)$(MAKE) $(MAKEOPTS) $(foreach f,$(TOUCH_FILES),-W $(f)) "DEFS=$(DEFS) -DTEST=$* -DTESTSTART=$(RUN_PREFIX)$*_out_start -DTESTSIZE=$(RUN_PREFIX)$*_out_size"
+	$(V)$(MAKE) $(MAKEOPTS) SCHED_ALGO=$(SCHED_ALGO) $(foreach f,$(TOUCH_FILES),-W $(f)) "DEFS=$(DEFS) -DTEST=$* -DTESTSTART=$(RUN_PREFIX)$*_out_start -DTESTSIZE=$(RUN_PREFIX)$*_out_size"
 
 .PHONY: grade touch
 
@@ -250,7 +254,7 @@ GRADE_QEMU_OUT	:= .qemu.out
 HANDIN			:= proj$(PROJ)-handin.tar.gz
 
 # These files depend on the selected test and DEBUG_GRADE flag.
-TOUCH_FILES		:= kern/process/proc.c kern/trap/trap.c
+TOUCH_FILES		:= kern/process/proc.c kern/trap/trap.c kern/schedule/sched.c
 
 MAKEOPTS		:= --quiet --no-print-directory
 

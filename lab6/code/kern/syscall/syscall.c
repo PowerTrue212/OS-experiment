@@ -17,6 +17,7 @@ static int sys_kill(uint64_t arg[]);
 static int sys_getpid(uint64_t arg[]);
 static int sys_putc(uint64_t arg[]);
 static int sys_pgdir(uint64_t arg[]);
+static int sys_lab6_set_priority_pid(uint64_t arg[]);
 
 static int sys_gettime(uint64_t arg[]){
     return (int)ticks*10;
@@ -24,6 +25,17 @@ static int sys_gettime(uint64_t arg[]){
 static int sys_lab6_set_priority(uint64_t arg[]){
     uint64_t priority = (uint64_t)arg[0];
     lab6_set_priority(priority);
+    return 0;
+}
+static int sys_lab6_set_priority_pid(uint64_t arg[]){
+    int pid = (int)arg[0];
+    uint32_t priority = (uint32_t)arg[1];
+    struct proc_struct *proc = find_proc(pid);
+    if (proc == NULL)
+    {
+        return -E_INVAL;
+    }
+    proc->lab6_priority = (priority == 0) ? 1 : priority;
     return 0;
 }
 static int (*syscalls[])(uint64_t arg[]) = {
@@ -38,6 +50,7 @@ static int (*syscalls[])(uint64_t arg[]) = {
     [SYS_pgdir]             sys_pgdir,
     [SYS_gettime]           sys_gettime,
     [SYS_lab6_set_priority]  sys_lab6_set_priority,
+    [SYS_lab6_set_priority_pid] sys_lab6_set_priority_pid,
 };
 
 #define NUM_SYSCALLS        ((sizeof(syscalls)) / (sizeof(syscalls[0])))

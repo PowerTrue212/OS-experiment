@@ -321,8 +321,7 @@ OK
   -check output:                             OK
 Total Score: 60/60
 ```
-
-> *(如需在最终提交版中附带终端截图，可在此处补充 `![make grade结果显示](make_grade.png)`。)*
+![make grade结果显示](make_grade.png)
 
 ### 2. 用户程序专项验证（`stride_scheduler`）
 
