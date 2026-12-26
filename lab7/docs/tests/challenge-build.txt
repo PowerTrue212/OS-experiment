@@ -1,0 +1,15 @@
+Build and serial logs in /tmp/tmp.D5wbOxoHzf
+qemu-system-riscv64: terminating on signal 15 from pid 1703 (timeout)
+[lock] contention and handoff OK
+[rcu] old readers=2, new value=20, reclaimed=0
+[rcu] old readers=1, reclaimed=0
+[rcu] old readers=0, reclaimed=1, epoch reuse OK
+qemu-system-riscv64: terminating on signal 15 from pid 2081 (timeout)
+[lock] wait cycle: pid=1 object=B owner=2
+Welcome to the kernel debug monitor!!
+qemu-system-riscv64: terminating on signal 15 from pid 2131 (timeout)
+[lock] recursive acquire: pid=1 object=A owner=1
+Welcome to the kernel debug monitor!!
+qemu-system-riscv64: terminating on signal 15 from pid 2165 (timeout)
+[lock] concurrent entry: pid=2 object=account owner=1
+Welcome to the kernel debug monitor!!

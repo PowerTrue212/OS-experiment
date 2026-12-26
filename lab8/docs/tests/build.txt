@@ -1,0 +1,121 @@
+lab8 injection complete
+tools/mksfs.c:33:9: warning: "static_assert" redefined
+   33 | #define static_assert(x)                                                                \
+      |         ^~~~~~~~~~~~~
+In file included from tools/mksfs.c:13:
+/usr/include/assert.h:158:10: note: this is the location of the previous definition
+  158 | # define static_assert _Static_assert
+      |          ^~~~~~~~~~~~~
+user/libs/ulib.c: In function 'waitpid':
+user/libs/ulib.c:26:26: warning: passing argument 2 of 'sys_wait' from incompatible pointer type [-Wincompatible-pointer-types]
+   26 |     return sys_wait(pid, store);
+      |                          ^~~~~
+      |                          |
+      |                          int *
+In file included from user/libs/ulib.c:2:
+user/libs/syscall.h:6:36: note: expected 'int64_t *' {aka 'long long int *'} but argument is of type 'int *'
+    6 | int sys_wait(int64_t pid, int64_t *store);
+      |                           ~~~~~~~~~^~~~~
+user/libs/umain.c: In function 'initfd':
+user/libs/umain.c:10:14: warning: 'ret' may be used uninitialized in this function [-Wmaybe-uninitialized]
+   10 |     int fd1, ret;
+      |              ^~~
+user/sh.c: In function 'runcmd':
+user/sh.c:157:28: warning: 'p[0]' may be used uninitialized in this function [-Wmaybe-uninitialized]
+  157 |                 if ((ret = dup2(p[0], 0)) < 0) {
+      |                            ^~~~~~~~~~~~~
+user/sh.c:160:30: warning: 'p[1]' may be used uninitialized in this function [-Wmaybe-uninitialized]
+  160 |                 close(p[0]), close(p[1]);
+      |                              ^~~~~~~~~~~
+user/testbss.c: In function 'main':
+user/testbss.c:29:13: warning: array subscript 1049600 is above array bounds of 'uint32_t[1048576]' {aka 'unsigned int[1048576]'} [-Warray-bounds]
+   29 |     bigarray[ARRAYSIZE + 1024] = 0;
+      |     ~~~~~~~~^~~~~~~~~~~~~~~~~~
+user/testbss.c:6:10: note: while referencing 'bigarray'
+    6 | uint32_t bigarray[ARRAYSIZE];
+      |          ^~~~~~~~
+kern/mm/kmalloc.c: In function '__slob_free_pages':
+kern/mm/kmalloc.c:92:22: warning: passing argument 1 of 'kva2page' makes pointer from integer without a cast [-Wint-conversion]
+   92 |  free_pages(kva2page(kva), 1 << order);
+      |                      ^~~
+      |                      |
+      |                      long unsigned int
+In file included from kern/mm/kmalloc.c:7:
+kern/mm/pmm.h:117:16: note: expected 'void *' but argument is of type 'long unsigned int'
+  117 | kva2page(void *kva)
+      |          ~~~~~~^~~
+kern/mm/pmm.c: In function 'switch_kernel_memorylayout':
+kern/mm/pmm.c:241:41: warning: passing argument 2 of 'boot_map_segment' makes integer from pointer without a cast [-Wint-conversion]
+  241 |         boot_map_segment(boot_pgdir_va, bootstackguard, PGSIZE, PADDR(bootstackguard), 0);
+      |                                         ^~~~~~~~~~~~~~
+      |                                         |
+      |                                         char *
+kern/mm/pmm.c:168:54: note: expected 'uintptr_t' {aka 'long long unsigned int'} but argument is of type 'char *'
+  168 | static void boot_map_segment(pde_t *pgdir, uintptr_t la, size_t size,
+      |                                            ~~~~~~~~~~^~
+kern/mm/pmm.c:242:41: warning: passing argument 2 of 'boot_map_segment' makes integer from pointer without a cast [-Wint-conversion]
+  242 |         boot_map_segment(boot_pgdir_va, boot_page_table_sv39, PGSIZE, PADDR(boot_page_table_sv39), 0);
+      |                                         ^~~~~~~~~~~~~~~~~~~~
+      |                                         |
+      |                                         char *
+kern/mm/pmm.c:168:54: note: expected 'uintptr_t' {aka 'long long unsigned int'} but argument is of type 'char *'
+  168 | static void boot_map_segment(pde_t *pgdir, uintptr_t la, size_t size,
+      |                                            ~~~~~~~~~~^~
+kern/sync/check_sync.c: In function 'philosopher_using_semaphore':
+kern/sync/check_sync.c:115:7: warning: cast from pointer to integer of different size [-Wpointer-to-int-cast]
+  115 |     i=(int)arg;
+      |       ^
+kern/sync/check_sync.c: In function 'philosopher_using_condvar':
+kern/sync/check_sync.c:172:7: warning: cast from pointer to integer of different size [-Wpointer-to-int-cast]
+  172 |     i=(int)arg;
+      |       ^
+kern/sync/check_sync.c: In function 'check_sync':
+kern/sync/check_sync.c:197:62: warning: cast to pointer from integer of different size [-Wint-to-pointer-cast]
+  197 |         int pid = kernel_thread(philosopher_using_semaphore, (void *)i, 0);
+      |                                                              ^
+kern/sync/check_sync.c:212:60: warning: cast to pointer from integer of different size [-Wint-to-pointer-cast]
+  212 |         int pid = kernel_thread(philosopher_using_condvar, (void *)i, 0);
+      |                                                            ^
+kern/mm/pmm.c: In function 'pmm_init':
+kern/mm/pmm.c:237:18: warning: array subscript -1 is below array bounds of 'char[]' [-Warray-bounds]
+  237 |         bootstack[-1] = 0;
+      |         ~~~~~~~~~^~~~
+In file included from kern/mm/default_pmm.h:4,
+                 from kern/mm/pmm.c:1:
+kern/mm/pmm.h:180:13: note: while referencing 'bootstack'
+  180 | extern char bootstack[], bootstacktop[];
+      |             ^~~~~~~~~
+kern/mm/pmm.c:238:18: warning: array subscript -4096 is below array bounds of 'char[]' [-Warray-bounds]
+  238 |         bootstack[-PGSIZE] = 0;
+      |         ~~~~~~~~~^~~~~~~~~
+In file included from kern/mm/default_pmm.h:4,
+                 from kern/mm/pmm.c:1:
+kern/mm/pmm.h:180:13: note: while referencing 'bootstack'
+  180 | extern char bootstack[], bootstacktop[];
+      |             ^~~~~~~~~
+kern/fs/swap/swapfs.c: In function 'swapfs_read':
+kern/fs/swap/swapfs.c:20:39: warning: implicit declaration of function 'swap_offset' [-Wimplicit-function-declaration]
+   20 |     return ide_read_secs(SWAP_DEV_NO, swap_offset(entry) * PAGE_NSECT, page2kva(page), PAGE_NSECT);
+      |                                       ^~~~~~~~~~~
+8+0 records in
+8+0 records out
+32000 bytes (32 kB, 31 KiB) copied, 0.000108445 s, 295 MB/s
+2048+0 records in
+2048+0 records out
+2048000 bytes (2.0 MB, 2.0 MiB) copied, 0.00920162 s, 223 MB/s
+gmake[1]: Entering directory '/tmp/tmp.SScztxGFXr-grade' + cc tools/mksfs.c + cc user/badarg.c + cc user/libs/dir.c + cc user/libs/file.c + cc user/libs/initcode.S + cc user/libs/panic.c + cc user/libs/stdio.c + cc user/libs/syscall.c + cc user/libs/ulib.c + cc user/libs/umain.c + cc libs/hash.c + cc libs/printfmt.c + cc libs/rand.c + cc libs/string.c + cc user/badsegment.c + cc user/divzero.c + cc user/exit.c + cc user/faultread.c + cc user/faultreadkernel.c + cc user/forktest.c + cc user/forktree.c + cc user/hello.c + cc user/matrix.c + cc user/pgdir.c + cc user/priority.c + cc user/sfscheck.c + cc user/sh.c + cc user/sleep.c + cc user/sleepkill.c + cc user/softint.c + cc user/spin.c + cc user/testbss.c + cc user/waitkill.c + cc user/yield.c + cc kern/init/entry.S + cc kern/init/init.c + cc kern/libs/readline.c + cc kern/libs/stdio.c + cc kern/libs/string.c + cc kern/debug/kdebug.c + cc kern/debug/panic.c + cc kern/debug/kmonitor.c + cc kern/driver/clock.c + cc kern/driver/console.c + cc kern/driver/dtb.c + cc kern/driver/ide.c + cc kern/driver/intr.c + cc kern/driver/picirq.c + cc kern/driver/ramdisk.c + cc kern/trap/trap.c + cc kern/trap/trapentry.S + cc kern/mm/default_pmm.c + cc kern/mm/kmalloc.c + cc kern/mm/pmm.c + cc kern/mm/vmm.c + cc kern/sync/check_sync.c + cc kern/sync/monitor.c + cc kern/sync/sem.c + cc kern/sync/wait.c + cc kern/fs/file.c + cc kern/fs/fs.c + cc kern/fs/iobuf.c + cc kern/fs/sysfile.c + cc kern/process/entry.S + cc kern/process/proc.c + cc kern/process/switch.S + cc kern/schedule/default_sched.c + cc kern/schedule/default_sched_stride.c + cc kern/schedule/sched.c + cc kern/syscall/syscall.c + cc kern/fs/swap/swapfs.c + cc kern/fs/vfs/inode.c + cc kern/fs/vfs/vfs.c + cc kern/fs/vfs/vfsdev.c + cc kern/fs/vfs/vfsfile.c + cc kern/fs/vfs/vfslookup.c + cc kern/fs/vfs/vfspath.c + cc kern/fs/devs/dev.c + cc kern/fs/devs/dev_disk0.c + cc kern/fs/devs/dev_stdin.c + cc kern/fs/devs/dev_stdout.c + cc kern/fs/sfs/bitmap.c + cc kern/fs/sfs/sfs.c + cc kern/fs/sfs/sfs_fs.c + cc kern/fs/sfs/sfs_inode.c + cc kern/fs/sfs/sfs_io.c + cc kern/fs/sfs/sfs_lock.c create bin/sfs.img (disk0) successfully. + ld bin/kernel riscv64-unknown-elf-objcopy bin/kernel --strip-all -O binary bin/ucore.img gmake[1]: Leaving directory '/tmp/tmp.SScztxGFXr-grade'
+gmake[1]: warning: -j0 forced in submake: resetting jobserver mode.
+gmake[1]: warning: -j0 forced in submake: resetting jobserver mode.
+gmake[1]: warning: -j0 forced in submake: resetting jobserver mode.
+gmake[1]: warning: -j0 forced in submake: resetting jobserver mode.
+gmake[1]: warning: -j0 forced in submake: resetting jobserver mode.
+gmake[1]: warning: -j0 forced in submake: resetting jobserver mode.
+Killed
+  -sh execve:                                OK
+  -user sh:                                  OK
+  -SFS read path:                            OK
+  -load_icode / sh runs hello:               OK
+  -fork / wait / file table:                 OK
+  -yield / scheduler:                        OK
+  -no kernel failures:                       OK
+Total Score: 100/100

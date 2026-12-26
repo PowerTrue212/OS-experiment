@@ -1,0 +1,7 @@
+Build and serial logs in /tmp/tmp.x7lu0AQxPH
+SWAP: manager = LRU
+[lru] victims 2,1,3; page-ins preserved data; empty queue OK
+check_swap() succeeded!
+mapcheck pass.
+mmaptest pass
+fdcheck pass.
